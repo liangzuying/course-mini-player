@@ -1,0 +1,1049 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>连播小窗 3.3 · 预览与安装</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#182d3a;font:15px/1.75 "Microsoft YaHei",sans-serif}
+article{max-width:740px;margin:auto;padding:clamp(14px,4vw,42px)}
+h1{font-size:28px;letter-spacing:-1px;margin:0}h1 small{font-size:14px;font-weight:500;letter-spacing:0;background:#cef4e6;border-radius:6px;padding:4px 9px;vertical-align:middle;color:#125848}
+p{margin:5px 0 18px;color:#4a6171}h2{font-size:18px;margin:24px 0 8px}
+.demo{border-radius:16px;background:linear-gradient(135deg,#dfebef,#c7d9db);padding:20px 8px 14px;overflow:hidden}
+nav{display:flex;justify-content:center;flex-wrap:wrap;gap:4px}button{font:inherit;border:0;background:none;cursor:pointer;border-radius:8px;color:#36535b;padding:6px 12px}
+nav button[aria-pressed=true]{background:#fff;color:#10343f;box-shadow:0 1px 5px #213b501a}
+#surface{min-height:238px;display:grid;place-items:center;padding:16px 0}
+#demo{box-shadow:0 10px 24px #0b364135;border-radius:9px;max-width:100%;background:#182533;overflow:hidden}
+#title{height:27px;padding:0 10px;background:#1e2630;display:flex;gap:12px;align-items:center;color:#edf4f9;font:11px Arial,sans-serif}#title span{margin-right:auto}
+#demo.folded{width:240px!important}#demo.folded iframe{height:58px;aspect-ratio:auto}iframe{display:block;aspect-ratio:16/9;width:100%;border:none;background:#101a22}
+#help{text-align:center;color:#385864;font-size:13px}#copy{background:#126651;color:#fff;font-weight:600;padding:10px 22px}#copy:hover{background:#0c5946}
+ol{padding-left:22px}li{margin-bottom:8px}summary{cursor:pointer;color:#125a4a}details{margin:12px 0}
+textarea{width:100%;height:200px;font:13px/1.5 Consolas,monospace;white-space:pre}output{font-size:13px;color:#15604f}
+@media(max-width:495px){nav button{font-size:12px;padding:6px}#surface{min-height:180px}}
+</style>
+<article>
+<h1>连播小窗 <small>3.3</small></h1>
+<p>移入画面，点 <b>1×</b> 拖动倍速滑杆，点倒数第二个按钮收起为<b>收听条</b>。</p>
+<section class="demo">
+<nav><button data-size="240">迷你 240</button><button data-size="320" aria-pressed="true">紧凑 320</button><button data-size="480">清晰 480</button></nav>
+<div id="surface"><div id="demo" style="width:320px"><div id="title"><span>fc.yjaqpx.com</span>⛶　×</div><iframe title="小窗界面示例"></iframe></div></div>
+<div id="help">界面演示 · 使用模拟课时，倍速仅演示选值，不会影响实际学习记录。</div>
+</section>
+<h2>安装或更新油猴脚本</h2>
+<button id="copy">复制 3.3 完整脚本</button>　<output id="status"></output>
+<ol><li>在 Chrome 打开篡改猴管理面板，点开原来的“课程播放器 · 原速自动播放与画中画”。首次安装可选择“添加新脚本”。</li>
+<li>点进编辑区，按 Ctrl+A 全选，Ctrl+V 粘贴，Ctrl+S 保存。只保留一份启用的脚本。</li>
+<li>先确认网站已保存进度，再刷新课程页。看到右上角的 <b>3.3</b> 后，点<b>连播小窗</b>，选择初始尺寸，再点<b>打开连播小窗</b>。</li></ol>
+<details><summary>查看脚本或手动复制</summary><textarea readonly spellcheck="false">// ==UserScript==
+// @name         课程播放器 · 原速自动播放与画中画
+// @namespace    local.course.video
+// @version      3.3.0
+// @description  连播小窗、收听条、课时目录、吸附式倍速滑杆。仅在课程允许时调整速度。
+// @match        https://fc.yjaqpx.com/index/course.player/*
+// @match        https://fc.yjaqpx.com/index/course.my_course/index.html*
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @run-at       document-idle
+// @noframes
+// ==/UserScript==
+(() =&gt; {
+  'use strict';
+  if (window.self !== window.top) return;
+  const home = '/index/course.my_course/index.html';
+  const marker = '#course-floating-player';
+  const storageKey = 'courseFloat.v3.lesson';
+  function isCourse(href){
+    try{
+      const u = new URL(href);
+      return u.origin === location.origin &amp;&amp; u.pathname.startsWith('/index/course.player/') &amp;&amp;
+        !u.username &amp;&amp; !u.password;
+    }catch{return false;}
+  }
+  function node(parent, tag, text=''){
+    const el=parent.ownerDocument.createElement(tag);
+    el.textContent=text;
+    if(tag==='button') el.type='button';
+    parent.append(el);
+    return el;
+  }
+  // 两个入口共用滑杆。仅在点击应用时写入当前视频，不跨课程重放设置。
+  function makeSpeed(bar,container,getVideo,beforeOpen=()=&gt;{},afterClose=()=&gt;{}){
+    const d=bar.ownerDocument;
+    node(container,'style',`
+      button.speed-trigger{min-width:44px;width:auto;height:26px;padding:0 6px;border-radius:16px;font:600 12px/1 Arial,sans-serif;background:#ffffff17;color:#effaff}
+      button.speed-trigger:hover,button.speed-trigger[aria-expanded=true]{background:#ffffff2b}
+      button.speed-trigger.fast{color:#9af5d4}
+      .rates{position:absolute;top:calc(100% + 5px);right:0;width:min(316px,calc(100vw - 24px));box-sizing:border-box;background:#101c27fa;color:#e9f4f7;box-shadow:0 5px 22px #0005;border:1px solid #ffffff2b;border-radius:13px;padding:11px 12px;z-index:5;font:12px/1.4 "Microsoft YaHei",sans-serif;max-height:calc(100vh - 80px);overflow:auto}
+      .rates[data-pop]{position:fixed;top:47px;right:5px;width:min(316px,calc(100vw - 10px));max-height:calc(100vh - 51px)}
+      .rates[hidden]{display:none!important}
+      .rates .rate-row{display:flex;gap:5px;align-items:center}
+      .rates .reading{font:700 19px/1 Arial,sans-serif;color:#98efd1;flex:auto;font-variant-numeric:tabular-nums}
+      .rates .rate-row button{display:block;border:0;color:#dcecf4;background:#293c4c;border-radius:7px;font:12px/1 "Microsoft YaHei",sans-serif;width:auto;height:26px;padding:0 9px}
+      .rates button.apply{color:#0a362e;background:#a2efd2;font-weight:bold}
+      .rates .rate-row button:hover{filter:brightness(1.18)}
+      .rates .rail{position:relative;touch-action:none;user-select:none;cursor:pointer;margin:4px 8px 1px;height:39px;outline-offset:3px}
+      .rates .rail:focus-visible{outline:0;box-shadow:inset 0 -1px #78dec0}
+      .rates .rail:before{content:'';position:absolute;inset:12px 0 auto;height:4px;background:linear-gradient(to right,#78dec0 var(--pos),#405568 var(--pos));border-radius:4px}
+      .rates .mark{position:absolute;top:11px;width:6px;height:6px;transform:translateX(-50%);border-radius:50%;background:#b2c7d2}
+      .rates .mark.minor{width:4px;height:4px;top:12px}
+      .rates .mark.last{box-shadow:0 0 0 2px #68f5bd}
+      .rates .mark span{position:absolute;left:50%;top:11px;transform:translateX(-50%);color:#adc0cd;font:11px/1.3 Arial}
+      .rates .mark.selected span{font-weight:bold;color:#a4ffe2}
+      .rates .knob{position:absolute;top:14px;left:var(--pos);width:12px;height:12px;transform:translate(-50%,-50%);border-radius:50%;background:#fff;box-shadow:0 1px 5px #06162588;transition:box-shadow .09s;pointer-events:none}
+      .rates .rail.snapped .knob{box-shadow:0 0 0 4px #86f3d352,0 1px 4px #0115;background:#acffe4}
+      .rates .hint{display:block;color:#bed0db;font:11px/1.4 "Microsoft YaHei",sans-serif}
+      .rates .hint.warn{color:#ffcf96}
+      @media(max-height:170px){.rates[data-pop]{top:38px;max-height:calc(100vh - 41px);padding:6px 9px}.rates .rail{margin-top:0;height:36px}.rates .rate-row button{height:23px}}
+    `);
+    const trigger=node(bar,'button','1×');
+    trigger.className='speed-trigger';
+    trigger.setAttribute('aria-label','播放倍速');
+    trigger.setAttribute('aria-expanded','false');
+    const pop=node(container,'section');pop.className='rates';pop.hidden=true;
+    if(container===d.body)pop.setAttribute('data-pop','');
+    const row=node(pop,'div');row.className='rate-row';
+    const reading=node(row,'strong');reading.className='reading';
+    const reset=node(row,'button','原速'),apply=node(row,'button','应用');apply.className='apply';
+    const rail=node(pop,'div');rail.className='rail';rail.tabIndex=0;
+    for(const [key,value] of Object.entries({role:'slider','aria-label':'选择倍速','aria-valuemin':'.75','aria-valuemax':'32'}))rail.setAttribute(key,value);
+    const hint=node(pop,'span');hint.className='hint';hint.setAttribute('aria-live','polite');
+    // 低速段保留更多拖动距离，各刻度之间线性插值。
+    // 用独立空视频检查当前浏览器的原生倍率范围，不动正在播放的课程。
+    const probe=d.createElement('video');
+    function supports(n){
+      try{probe.playbackRate=n;return Math.abs(probe.playbackRate-n)&lt;.00001;}catch{return false;}
+    }
+    const limited=supports(16)&amp;&amp;!supports(16.05)&amp;&amp;!supports(32);
+    const stops=[[0,.75],[8,1],[16,1.25],[24,1.5],[32,1.75],[40,2],[50,3],[60,4],[72,8],[85,16],[100,32]];
+    const marks=stops.map(([x,n])=&gt;{
+      const tick=node(rail,'i');tick.className='mark';tick.style.left=x+'%';
+      tick.dataset.rate=String(n);tick.title=n+'×';
+      if([.75,1.25,1.75].includes(n))tick.classList.add('minor');
+      else node(tick,'span',String(n));
+      return tick;
+    });
+    node(rail,'i').className='knob';
+    let medium='',video=null,value=1,last=Number(GM_getValue('lastManualSpeed',1)),grab=null,lock=-1,origin=1;
+    const fmt=n=&gt;Number(n.toFixed(2))+'×';
+    function map(t,axis){
+      const j=1-axis;
+      for(let i=1;i&lt;stops.length;i++){
+        const a=stops[i-1],b=stops[i];
+        if(t&lt;=b[axis])return a[j]+(b[j]-a[j])*(t-a[axis])/(b[axis]-a[axis]);
+      }
+      return stops.at(-1)[j];
+    }
+    function preview(n){
+      value=Math.min(32,Math.max(.75,Number(n.toFixed(2))));
+      reading.textContent=fmt(value);
+      rail.style.setProperty('--pos',map(value,1)+'%');
+      rail.setAttribute('aria-valuenow',String(value));rail.setAttribute('aria-valuetext',fmt(value));
+      rail.classList.toggle('snapped',stops.some(s=&gt;s[1]===value));
+      marks.forEach((m,i)=&gt;{
+        m.classList.toggle('selected',value===stops[i][1]);
+        m.classList.toggle('last',last!==1&amp;&amp;last!==value&amp;&amp;last===stops[i][1]);
+      });
+      hint.classList.toggle('warn',value!==1);
+      hint.textContent=limited&amp;&amp;value&gt;16?'浏览器上限 16×，请调低倍率':value===1?'拖动调速，方向键微调 0.05×':value&gt;4?'仅限允许调速的课程，高速可能无声':'仅限允许调速的课程，可能影响学时';
+    }
+    function endDrag(){const id=grab;grab=null;lock=-1;if(id!==null&amp;&amp;rail.hasPointerCapture(id))rail.releasePointerCapture(id);}
+    function close(){
+      endDrag();const open=!pop.hidden;
+      pop.hidden=true;trigger.setAttribute('aria-expanded','false');
+      if(open)afterClose();
+    }
+    function sync(){
+      const v=getVideo();
+      if(v!==video || (v?.currentSrc &amp;&amp; v.currentSrc!==medium)){
+        medium=v?.currentSrc||'';
+        if(video)video.removeEventListener('ratechange',sync);
+        video=v;close();
+        if(v)v.addEventListener('ratechange',sync);
+      }
+      trigger.disabled=!v;
+      const n=v?.playbackRate||1;
+      if(trigger.textContent!==fmt(n))trigger.textContent=fmt(n);
+      trigger.classList.toggle('fast',n!==1);trigger.title='播放倍速 · '+fmt(n);
+    }
+    function position(e){
+      const rect=rail.getBoundingClientRect();
+      const x=Math.min(100,Math.max(0,(e.clientX-rect.left)*100/rect.width));
+      const dist=i=&gt;Math.abs(stops[i][0]-x)*rect.width/100;
+      // 吸附与脱离使用不同阈值，避免在边界反复跳动。
+      if(lock&lt;0||dist(lock)&gt;Math.min(9,rect.width*.037)){
+        lock=stops.findIndex((_,i)=&gt;dist(i)&lt;=Math.min(5,rect.width*.023));
+      }
+      preview(lock&gt;=0?stops[lock][1]:Math.round(map(x,0)*20)/20);
+    }
+    rail.onpointerdown=e=&gt;{
+      if(grab!==null||e.button!==0)return;
+      e.preventDefault();rail.focus({preventScroll:true});
+      origin=value;grab=e.pointerId;rail.setPointerCapture(grab);position(e);
+    };
+    rail.onpointermove=e=&gt;{if(e.pointerId===grab)position(e);};
+    rail.onpointerup=e=&gt;{if(e.pointerId===grab){position(e);endDrag();}};
+    rail.onlostpointercapture=rail.onpointercancel=e=&gt;{if(e.pointerId===grab){endDrag();preview(origin);}};
+    rail.onkeydown=e=&gt;{
+      const delta=e.shiftKey ? .5 : .05;
+      const keys={ArrowLeft:value-delta,ArrowRight:value+delta,ArrowDown:value-delta,ArrowUp:value+delta,Home:.75,End:32,PageUp:value+1,PageDown:value-1};
+      if(e.key==='Enter'){e.preventDefault();apply.click();return;}
+      if(Object.hasOwn(keys,e.key)){e.preventDefault();e.stopPropagation();preview(keys[e.key]);}
+    };
+    function use(n){
+      if(!video||video!==getVideo()||!video.isConnected){sync();close();return;}
+      if(limited &amp;&amp; n&gt;16){
+        hint.textContent='不支持 '+fmt(n)+'，实际为 '+fmt(video.playbackRate);
+        return;
+      }
+      try{video.playbackRate=n;}catch{}
+      sync();
+      if(Math.abs(video.playbackRate-n)&gt;.00001){
+        hint.classList.add('warn');hint.textContent='不支持 '+fmt(n)+'，实际为 '+fmt(video.playbackRate);
+        return;
+      }
+      if(n!==1){last=n;GM_setValue('lastManualSpeed',n);}
+      close();
+    }
+    apply.onclick=()=&gt;use(value);reset.onclick=()=&gt;use(1);
+    trigger.onclick=()=&gt;{
+      if(!pop.hidden){close();return;}
+      sync();if(!video)return;
+      beforeOpen();preview(video.playbackRate);pop.hidden=false;trigger.setAttribute('aria-expanded','true');
+    };
+    d.addEventListener('pointerdown',e=&gt;{
+      if(!pop.hidden&amp;&amp;!e.composedPath().includes(trigger)&amp;&amp;!e.composedPath().includes(pop))close();
+    },true);
+    d.addEventListener('keydown',e=&gt;{if(e.key==='Escape'&amp;&amp;!pop.hidden){close();trigger.focus();}},true);
+    sync();
+    return {sync,close,opened:()=&gt;!pop.hidden,dragging:()=&gt;grab!==null};
+  }
+  // 目录只读取网页已有的课时和观看进度，选择后在原窗口切换。
+  function makeCatalog(container,read,choose){
+    const d=container.ownerDocument;
+    node(container,'style',`
+      .course-grid{position:fixed;inset:0;z-index:12;display:grid;place-items:center;background:#040f1e66;backdrop-filter:blur(3px);padding:10px;color:#e3edf6;font:13px/1.4 "Microsoft YaHei",sans-serif}
+      .course-grid[hidden]{display:none!important}
+      .course-grid *,.course-grid{box-sizing:border-box}
+      .course-grid .sheet{width:min(688px,100%);max-height:min(80vh,580px);display:flex;flex-direction:column;background:#101c28;border-radius:16px;padding:14px;border:1px solid #ffffff26;gap:10px;min-width:0;box-shadow:0 14px 65px #00102055}
+      .course-grid header{display:flex;align-items:center;gap:8px}
+      .course-grid strong{font-size:15px;flex:1;text-align:left}
+      .course-grid button,.course-grid button:first-child{font:inherit;border:0;border-radius:8px;color:inherit;background:#253748;cursor:pointer;padding:5px 9px;width:auto;height:auto;display:block;min-width:0}
+      .course-grid button:hover{background:#334e60}
+      .course-grid button[aria-pressed=true]{background:#c1f5e0;color:#123c34}
+      .course-grid .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;align-items:stretch}
+      .course-grid button.tile{padding:11px;text-align:left;display:flex;flex-direction:column;align-items:stretch;gap:8px;background:#1c2d3e;border:1px solid #ffffff0d}
+      .course-grid .tile[aria-current=true]{border-color:#72dec2;background:#163b3d}
+      .course-grid .tile:not(:disabled):hover{background:#274354;border-color:#64c4b4}
+      .course-grid button.tile:disabled{cursor:default;opacity:1}
+      .course-grid .tile small{display:flex;justify-content:space-between;color:#a4bacb;font:12px/1.2 Arial,"Microsoft YaHei",sans-serif}
+      .course-grid .tile b{font-weight:500;color:#84e2c4}
+      .course-grid .tile span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;flex:1}
+      .course-grid i{display:block;height:3px;border-radius:4px;background:#ffffff21}
+      .course-grid i i{background:#67d5b4}
+      .course-grid .empty{grid-column:1/-1;text-align:center;padding:14px 0;color:#bdcedd}
+      @media(max-width:575px),(max-height:300px){
+        .course-grid{padding:3px;font-size:11px}.course-grid .sheet{border-radius:9px;padding:6px;gap:6px;max-height:calc(100vh - 6px)}
+        .course-grid header{gap:4px}.course-grid strong{font-size:12px}
+        .course-grid .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+        .course-grid button.tile{padding:6px;gap:5px}.course-grid .tile small{font-size:10px}
+        .course-grid button{padding:4px 6px}
+      }
+      @media(max-height:160px){
+        .course-grid .sheet{padding:4px;gap:4px}
+        .course-grid button.tile{padding:3px 6px;gap:2px}
+        .course-grid .tile span{display:block;white-space:nowrap;text-overflow:ellipsis;flex:none}
+        .course-grid .tiles{scroll-snap-type:y proximity}
+        .course-grid .tile{scroll-snap-align:start}
+      }
+    `);
+    const layer=node(container,'div');layer.className='course-grid';layer.hidden=true;
+    const sheet=node(layer,'div');sheet.className='sheet';sheet.setAttribute('role','dialog');
+    sheet.setAttribute('aria-label','本课目录');
+    const heading=node(sheet,'header');
+    const title=node(heading,'strong','本课目录');
+    const filter=node(heading,'button','仅未完成'),dismiss=node(heading,'button','关闭');
+    const tiles=node(sheet,'div');tiles.className='tiles';
+    let subset=false,previous=null;
+    const close=()=&gt;{
+      if(layer.hidden)return;
+      layer.hidden=true;tiles.replaceChildren();
+      if(previous?.isConnected)previous.focus({preventScroll:true});
+      previous=null;
+    };
+    function draw(){
+      tiles.replaceChildren();
+      const data=read() || [];
+      const visible=subset ? data.filter(item=&gt;item.percent!==100):data;
+      title.textContent='本课目录 · '+visible.length;
+      filter.setAttribute('aria-pressed',String(subset));
+      if(!visible.length){
+        node(tiles,'span',data.length?'没有未完成的课时':'请在完整课程页查看目录').className='empty';
+        return;
+      }
+      for(const item of visible){
+        const b=node(tiles,'button');b.className='tile';b.title=item.title;
+        b.disabled=item.current || !item.ready;
+        if(item.current)b.setAttribute('aria-current','true');
+        const detail=node(b,'small',item.current?'当前':!item.ready?'不可选':String(item.index+1).padStart(2,'0'));
+        node(detail,'b',item.percent==null?'—':item.percent+'%');
+        node(b,'span',item.title);
+        node(node(b,'i'),'i').style.width=(item.percent || 0)+'%';
+        b.onclick=()=&gt;{close();choose(item);};
+      }
+      tiles.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+    }
+    function open(button){
+      previous=button;subset=false;layer.hidden=false;draw();
+      dismiss.focus({preventScroll:true});
+    }
+    filter.onclick=()=&gt;{subset=!subset;draw();};
+    dismiss.onclick=close;
+    layer.onclick=e=&gt;{if(e.target===layer)close();};
+    d.addEventListener('keydown',e=&gt;{if(e.key==='Escape'&amp;&amp;!layer.hidden){e.preventDefault();close();}},true);
+    return {open,close,opened:()=&gt;!layer.hidden};
+  }
+  function enterController(video,msg){
+    if(!window.documentPictureInPicture?.requestWindow){
+      msg.textContent='浏览器不支持连播小窗，请使用单节画中画。';
+      return;
+    }
+    try{
+      sessionStorage.setItem(storageKey,location.href);
+      if(video &amp;&amp; !video.paused) video.pause();
+      location.assign(home+marker);
+    }catch{msg.textContent='未能打开连播页，请检查网站存储设置。';}
+  }
+
+  // 课程页正常离开后才加载小窗，避免同一课在主页面和小窗重复播放。
+  function controller(){
+    if(document.getElementById('course-floating-launch')) return;
+    let current;
+    try {current=sessionStorage.getItem(storageKey);} catch{return;}
+    if(!isCourse(current)) return;
+    const shell=node(document.body,'div');
+    shell.id='course-floating-launch';
+    shell.style.cssText='position:fixed;inset:0;display:grid;place-items:center;background:#0d213b99;z-index:9999';
+    const root=shell.attachShadow({mode:'open'});
+    node(root,'style',`
+      section{background:white;padding:28px;border-radius:16px;width:min(420px,80vw);box-shadow:0 14px 60px #09172d33;color:#173247;font:15px/1.7 "Microsoft YaHei",sans-serif}
+      strong{font-size:21px}p{margin:12px 0 20px}
+      button{cursor:pointer;border:0;border-radius:8px;font:inherit;margin:4px 10px 4px 0;padding:8px 14px;color:#18314a;background:#e8f1f5}
+      button:first-of-type{background:#08796f;color:white}
+    `);
+    const panel=node(root,'section');
+    node(panel,'strong','课程连播小窗 · 3.3');
+    const status=node(panel,'p','请点击下方按钮打开小窗。播放后可最小化浏览器，请保留这个标签页。');
+    const launch=node(panel,'button','打开连播小窗');
+    const back=node(panel,'button','返回课程页');
+    const dismiss=node(panel,'button','留在我的课程');
+    const options=node(panel,'div');
+    const shape=node(options,'label','初始尺寸 ');
+    const sizes=node(shape,'select');
+    sizes.style.cssText='background:#f3f8f9;color:#16433c;border:1px solid #c8dad8;border-radius:7px;font:inherit;padding:3px 8px';
+    for(const [n,title] of [[240,'迷你 · 240 × 135'],[320,'紧凑 · 320 × 180'],[480,'清晰 · 480 × 270']]){
+      node(sizes,'option',title).value=String(n);
+    }
+    sizes.value=String(GM_getValue('courseWindowWidth',320));
+    sizes.onchange=()=&gt;GM_setValue('courseWindowWidth',Number(sizes.value));
+    options.style.marginTop='14px';
+    let floating=null, active=null;
+    function release(){
+      try{sessionStorage.removeItem(storageKey);}catch{}
+      try{active?.pause();}catch{}
+      floating?.close();
+      shell.remove();
+      if(location.hash===marker) history.replaceState(history.state,'',location.pathname+location.search);
+    }
+    back.onclick=()=&gt;{release(); location.assign(current);};
+    dismiss.onclick=release;
+    launch.onclick=async()=&gt;{
+      if(floating &amp;&amp; !floating.closed){floating.focus();return;}
+      launch.disabled=true;
+      try {
+        const width=Number(sizes.value)||320;
+        const w=await window.documentPictureInPicture.requestWindow({width,height:width*9/16});
+        sizes.disabled=true;
+        floating=w;
+        status.textContent='把鼠标移进小窗可显示控件。倒数第二个图标可收起为收听条。可以最小化浏览器，保留此标签页。';
+        launch.textContent='查看小窗';
+        const d=w.document;
+        d.title='课程连播';
+        node(d.head,'style',`
+          *{box-sizing:border-box}
+          html,body{height:100%}body{margin:0;background:#080b0f;color:white;font:12px/1.45 "Microsoft YaHei",sans-serif;overflow:hidden;color-scheme:dark}
+          main{position:absolute;inset:0;overflow:hidden}
+          iframe{display:block;position:absolute;top:0;left:0;width:1366px;height:900px;transform-origin:0 0;border:0;visibility:hidden}
+          footer,aside,output{position:fixed;z-index:2;background:#10171fe8;border:1px solid #ffffff26;box-shadow:0 3px 14px #0003;backdrop-filter:blur(9px)}
+          footer{top:6px;right:6px;display:flex;align-items:center;gap:2px;padding:3px;border-radius:22px;opacity:0;transform:translateY(-3px);pointer-events:none;transition:opacity .16s,transform .16s}
+          footer.show,footer.paused,footer:has(:focus-visible){opacity:1;transform:none;pointer-events:auto}
+          button{color:#f6f8fb;background:transparent;border:0;display:grid;place-items:center;padding:0;width:30px;height:30px;border-radius:50%;cursor:pointer}
+          button:hover,button[aria-expanded=true]{background:#ffffff24}
+          button:first-child{background:#cef6e6;color:#0b3029}
+          button:disabled{opacity:.55}
+          svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;pointer-events:none}
+          [data-kind=play] svg{fill:currentColor}[data-kind=pause] svg{stroke-width:3.3}
+          button:focus-visible,input:focus-visible{outline:2px solid #6cf8d2;outline-offset:1px}
+          aside{right:6px;top:48px;width:min(164px,calc(100vw - 12px));max-height:calc(100vh - 52px);overflow:auto;border-radius:12px;padding:4px 10px;z-index:3;background:#111b25f7}
+          label{display:flex;align-items:center;justify-content:space-between;min-height:30px;cursor:pointer;gap:6px}
+          input{appearance:none;margin:0;display:block;background:#586472;border-radius:20px;width:28px;height:16px;cursor:pointer;padding:2px}
+          input:before{content:'';display:block;width:12px;height:12px;border-radius:50%;background:white;transition:transform .12s}
+          input:checked{background:#3cb998}input:checked:before{transform:translateX(12px)}
+          output{bottom:6px;left:50%;transform:translateX(-50%);border-radius:8px;width:max-content;max-width:calc(100% - 12px);max-height:45vh;padding:4px 8px;overflow:auto;pointer-events:none}
+          [hidden],output:empty{display:none}
+          @media(max-width:300px),(max-height:170px){button{width:26px;height:26px}svg{width:15px;height:15px}footer{top:4px;right:4px;padding:2px}aside{top:39px;right:4px;max-height:calc(100vh - 42px)}label{min-height:27px}}
+          @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+        `);
+        const stage=node(d.body,'main'), bar=node(d.body,'footer');
+        const icons={
+          play:'M8 5L19 12L8 19Z',pause:'M8 5V19M16 5V19',
+          sound:'M3 9H7L12 5V19L7 15H3ZM16 8A6 6 0 0 1 16 16M19 5A10 10 0 0 1 19 19',
+          silent:'M3 9H7L12 5V19L7 15H3ZM16 10L21 15M21 10L16 15',
+          page:'M4 4H20Q21 4 21 5V19Q21 20 20 20H4Q3 20 3 19V5Q3 4 4 4ZM3 9H21M14 9V20',
+          crop:'M9 4H4V9M15 4H20V9M4 15V20H9M15 20H20V15',
+          fold:'M4 6H20M4 18H20M9 10L12 13L15 10',unfold:'M4 10V5H9M15 5H20V10M20 14V19H15M4 14V19H9',
+          options:'M3 7H6M12 7H21M3 17H12M18 17H21M12 7A3 3 0 1 1 6 7A3 3 0 1 1 12 7M18 17A3 3 0 1 1 12 17A3 3 0 1 1 18 17'
+        };
+        function paint(b,name,label){
+          if(b.dataset.kind===name)return;
+          b.dataset.kind=name;
+          b.title=label;b.setAttribute('aria-label',label);
+          const ns='http://www.w3.org/2000/svg';
+          const svg=d.createElementNS(ns,'svg'),p=d.createElementNS(ns,'path');
+          svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+          p.setAttribute('d',icons[name]);svg.append(p);b.replaceChildren(svg);
+        }
+        function icon(name,title){
+          const b=node(bar,'button');paint(b,name,title);return b;
+        }
+        const play=icon('play','播放'), sound=icon('sound','静音');
+        const speed=makeSpeed(bar,d.body,()=&gt;active?.video(),()=&gt;{menu(false);reveal();},reveal);
+        const expand=icon('page','查看完整课程页'), fold=icon('fold','收起为收听条'), settings=icon('options','连播设置');
+        const prefs=node(d.body,'aside');
+        prefs.hidden=true;prefs.id='prefs';
+        settings.setAttribute('aria-controls','prefs');
+        settings.setAttribute('aria-expanded','false');
+        function pref(text,key){
+          const label=node(prefs,'label',text),cb=node(label,'input');
+          cb.type='checkbox';cb.checked=GM_getValue(key,true);return cb;
+        }
+        const auto=pref('自动播放','autoStart'), next=pref('完成后下一课','advanceAfterConfirm');
+        const catalog=makeCatalog(d.body,()=&gt;active?.lessons(),item=&gt;active?.choose(item));
+        const browse=node(prefs,'button','本课目录');
+        browse.style.cssText='width:100%;height:24px;border-radius:6px;background:#263c4e;margin:2px 0;font-size:12px';
+        browse.onclick=()=&gt;{menu(false);catalog.open(settings);};
+        const out=node(d.body,'output','加载中…');
+        out.setAttribute('aria-live','polite');
+        let hideTimer, mutedHere=false;
+        function hide(){
+          if(!speed.opened() &amp;&amp; prefs.hidden &amp;&amp; !bar.matches(':hover') &amp;&amp; !bar.querySelector(':focus-visible')) bar.classList.remove('show');
+        }
+        function reveal(){
+          bar.classList.add('show');
+          w.clearTimeout(hideTimer);
+          hideTimer=w.setTimeout(hide,1500);
+        }
+        function menu(open){
+          if(open)speed.close();
+          prefs.hidden=!open;
+          settings.setAttribute('aria-expanded',String(open));
+          if(open)reveal();
+          else if(!d.body.matches(':hover'))bar.classList.remove('show');
+          else reveal();
+        }
+        function away(){
+          if(speed.dragging())return;
+          speed.close();
+          if(bar.contains(d.activeElement) &amp;&amp; !d.activeElement.matches(':focus-visible'))d.activeElement.blur();
+          prefs.hidden=true;
+          settings.setAttribute('aria-expanded','false');
+          bar.classList.remove('show');
+        }
+        function keys(e){
+          if(e.key==='Escape'&amp;&amp;!prefs.hidden){menu(false);settings.focus();}
+          if(e.key==='Tab')reveal();
+        }
+        function watch(doc){
+          doc.addEventListener('pointermove',reveal,{passive:true,capture:true});
+          doc.addEventListener('pointerdown',e=&gt;{
+            if(doc!==d)speed.close();
+            if(!prefs.hidden &amp;&amp; !prefs.contains(e.target) &amp;&amp; !settings.contains(e.target))menu(false);
+            reveal();
+          },true);
+          doc.addEventListener('keydown',keys,true);
+        }
+        watch(d);
+        d.documentElement.addEventListener('pointerleave',away);
+        bar.addEventListener('pointerleave',reveal);
+        bar.addEventListener('focusin',reveal);
+        bar.addEventListener('focusout',reveal);
+        settings.onclick=()=&gt;menu(prefs.hidden);
+        sound.onclick=()=&gt;{
+          const v=active?.video();if(!v)return;
+          v.muted=!(v.muted || v.volume===0);
+          if(!v.muted &amp;&amp; v.volume===0)v.volume=.45;
+          mutedHere=v.muted;
+          refresh();
+        };
+        // 收听模式不关闭或重载播放器，暂停和静音仍由原视频控制。
+        node(d.head,'style',`
+          body.listen:before{content:'';position:fixed;inset:0;z-index:1;background:#101c27}
+          body.listen footer{opacity:1;transform:translate(-50%,-50%);left:50%;top:50%;right:auto;pointer-events:auto;gap:4px;background:transparent;box-shadow:none;border:0;backdrop-filter:none;width:max-content;max-width:100vw}
+          body.listen footer&gt;button:not([data-kind="play"],[data-kind="pause"],[data-kind="sound"],[data-kind="silent"],[data-kind="unfold"]){display:none}
+          body.listen footer button[data-kind="unfold"]{width:auto;padding:0 8px;gap:4px;display:flex;background:#273e4d;font:12px "Microsoft YaHei",sans-serif;border-radius:16px}
+          body.listen output{display:none}
+          body.listen main{pointer-events:none}
+          body.listen footer .listen-state{font:12px "Microsoft YaHei",sans-serif;color:#8ce4c5;padding:0 4px;white-space:nowrap}
+          body:not(.listen) .listen-state{display:none}
+          @media(max-width:178px){body.listen footer .listen-state{display:none}}
+        `);
+        const indicator=node(bar,'span','收听中');indicator.className='listen-state';
+        bar.insertBefore(indicator,fold);
+        let previousSize=null;
+        function resizeWindow(width,height){
+          try{w.resizeTo(width,height);}catch{}
+        }
+        function listen(on){
+          if(on===!!previousSize)return;
+          menu(false);speed.close();catalog.close();
+          d.body.classList.toggle('listen',on);
+          stage.inert=on;
+          if(on){
+            previousSize=[w.outerWidth,w.outerHeight];
+            paint(fold,'unfold','展开视频');node(fold,'span','展开');
+            resizeWindow(196+Math.max(0,w.outerWidth-w.innerWidth),46+Math.max(0,w.outerHeight-w.innerHeight));
+          }else{
+            paint(fold,'fold','收起为收听条');
+            const size=previousSize;previousSize=null;
+            resizeWindow(...size);reveal();
+          }
+          refresh();
+        }
+        function showState(v,prompt){
+          if(!previousSize)return;
+          if(prompt){listen(false);return;}
+          const state=!v?'加载中':v.ended?'已结束':v.paused?'已暂停':v.muted||!v.volume?'已静音':'收听中';
+          if(indicator.textContent!==state)indicator.textContent=state;
+        }
+        fold.onclick=()=&gt;{listen(!previousSize);showState(active?.video(),false);};
+        d.addEventListener('keydown',e=&gt;{if(e.key==='Escape'&amp;&amp;previousSize)listen(false);});
+        const frame=d.createElement('iframe');
+        frame.title='当前课程';frame.allow='autoplay; fullscreen; picture-in-picture';
+        let full=false, frameDoc=null, busy=false, watchdog, lastVideo=null;
+        const problem='无法加载小窗，请返回课程页。';
+        function render(){
+          if(!active || w.closed || !frameDoc || frameDoc!==frame.contentDocument) return;
+          const v=active.video();
+          if(v &amp;&amp; v!==lastVideo){
+            lastVideo=v;
+            if(mutedHere)v.muted=true;
+            v.addEventListener('volumechange',()=&gt;{if(lastVideo===v){mutedHere=v.muted;refresh();}});
+          }
+          const blocked=active.blocked();
+          const pendingNotice=blocked &amp;&amp; previousSize &amp;&amp; active.passiveNotice();
+          const prompt=blocked &amp;&amp; !pendingNotice;
+          speed.sync();
+          showState(v,prompt);
+          if(prompt){speed.close();catalog.close();}
+          const W=stage.clientWidth,H=stage.clientHeight;
+          const box=v?.getBoundingClientRect();
+          const crop=!full &amp;&amp; !prompt &amp;&amp; box &amp;&amp; box.width&gt;1 &amp;&amp; box.height&gt;1;
+          const r=crop ? box : {width:1366,height:900,left:0,top:0};
+          const scale=Math.min(W/r.width,H/r.height);
+          if(!scale) return;
+          const x=(W-r.width*scale)/2,y=(H-r.height*scale)/2;
+          // 仅裁掉播放器外围的网页，视频保持等比完整显示。
+          stage.style.clipPath=crop?'inset('+y+'px '+x+'px)':'none';
+          frame.style.transform='translate('+(x-r.left*scale)+'px,'+(y-r.top*scale)+'px) scale('+scale+')';
+          frame.style.visibility=crop||full||prompt?'visible':'hidden';
+          play.disabled=!v || blocked;
+          sound.disabled=!v;
+          const running=!!v &amp;&amp; !v.paused, muted=v &amp;&amp; (v.muted || !v.volume);
+          paint(play,running?'pause':'play',running?'暂停':'播放');
+          paint(sound,muted?'silent':'sound',muted?'取消静音':'静音');
+          bar.classList.toggle('paused',!!(v &amp;&amp; v.paused &amp;&amp; !v.ended &amp;&amp; !prompt &amp;&amp; !full));
+          if(prompt &amp;&amp; !prefs.hidden)away();
+          if(prompt)bar.classList.remove('show');
+          bar.hidden=!!prompt;
+          const text=prompt?'':active.message() || (!v?'等待视频加载':v.ended?'本节已结束':'');
+          if(out.textContent!==text)out.textContent=text;
+        }
+        function refresh(){
+          if(busy || w.closed) return;
+          busy=true;
+          w.requestAnimationFrame(()=&gt;{busy=false;render();});
+        }
+        function loading(){
+          catalog.close();active=null;frameDoc=null;lastVideo=null;speed.sync();play.disabled=true;sound.disabled=true;
+          frame.style.visibility='hidden';stage.style.clipPath='none';away();
+          bar.classList.remove('paused');
+          showState(null,false);out.textContent='课程加载中…';
+          w.clearTimeout(watchdog);
+          watchdog=w.setTimeout(()=&gt;{if(!active){listen(false);out.textContent=problem;}},14000);
+        }
+        play.onclick=()=&gt;{active?.toggle();refresh();};
+        auto.onchange=()=&gt;{GM_setValue('autoStart',auto.checked);active?.setAuto(auto.checked);refresh();};
+        next.onchange=()=&gt;{GM_setValue('advanceAfterConfirm',next.checked);active?.setAdvance(next.checked);};
+        expand.onclick=()=&gt;{
+          full=!full;paint(expand,full?'crop':'page',full?'返回视频':'查看完整课程页');
+          refresh();reveal();
+        };
+        w.addEventListener('resize',refresh);
+        new w.ResizeObserver(refresh).observe(stage);
+        frame.addEventListener('load',()=&gt;{
+          try {
+            const doc=frame.contentDocument;
+            if(doc===frameDoc &amp;&amp; active) return;
+            w.clearTimeout(watchdog);
+            if(!doc || !isCourse(doc.URL) || !doc.body){
+              listen(false);active=null;frameDoc=null;frame.style.transform='scale('+Math.min(stage.clientWidth/1366,stage.clientHeight/900)+')';
+              out.textContent=problem;play.disabled=true;return;
+            }
+            current=doc.URL;
+            try{sessionStorage.setItem(storageKey,current);}catch{}
+            frameDoc=doc;
+            watch(doc);
+            const ctx=doc.defaultView;
+            ctx.addEventListener('pagehide',()=&gt;{if(doc===frameDoc) loading();},{once:true});
+            ctx.addEventListener('scroll',refresh,true);
+            active=bindPlayer(ctx,true,refresh);
+            if(auto.checked!==active.auto()) active.setAuto(auto.checked);
+            if(next.checked!==active.advance()) active.setAdvance(next.checked);
+            render();
+          }catch(err){listen(false);out.textContent=problem;console.warn('加载课程小窗失败',err);}
+        });
+        const poll=w.setInterval(refresh,600);
+        w.addEventListener('pagehide',()=&gt;{
+          w.clearInterval(poll);
+          if(floating!==w) return;
+          try{active?.pause();}catch{}
+          floating=null;active=null;sizes.disabled=false;
+          launch.textContent='重新打开小窗';
+          status.textContent='小窗已关闭。可以从网站保存的课程进度继续。';
+        },{once:true});
+        loading();frame.src=current;stage.append(frame);
+      } catch(err){
+        floating?.close();floating=null;sizes.disabled=false;
+        status.textContent='无法启动连播小窗。请用桌面版 Chrome 打开，或返回课程页使用单节画中画。';
+        console.warn('连播小窗未打开',err);
+      } finally {launch.disabled=false;}
+    };
+  }
+  if(location.pathname===home){
+    if(location.hash===marker) controller();
+    return;
+  }
+  if(isCourse(location.href)) bindPlayer(window,false,()=&gt;{});
+  function bindPlayer(window,mini,repaint){
+    const {document,location,Element,MutationObserver}=window;
+    const setTimeout=window.setTimeout.bind(window), clearTimeout=window.clearTimeout.bind(window);
+    if (document.getElementById('course-normal-controls')) return;
+    const host = document.createElement('div');
+    host.id = 'course-normal-controls';
+    host.style.cssText = 'position:fixed!important;right:10px!important;top:10px!important;display:block!important;z-index:9999!important;width:max-content!important';
+    const root = host.attachShadow({mode:'open'});
+    function add(tag, parent, text='') {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      parent.append(el);
+      return el;
+    }
+    add('style',root,`
+      .main-tools{background:#142438f5;position:relative;max-width:calc(100vw - 20px);color:white;padding:6px 9px;border-radius:10px;
+        font:13px/1.6 "Microsoft YaHei",sans-serif;box-shadow:0 2px 10px #0003}
+      div.tools-row,label{display:flex;align-items:center;gap:7px;flex-wrap:wrap}label,input,button{cursor:pointer}
+      input{margin:0;accent-color:#129b88}button{padding:5px 9px;border-radius:6px;
+        background:#08776d;color:white;font:inherit;border:0}button:disabled{opacity:.55}
+      output:not(:empty){display:block;max-width:265px;padding:4px 1px;color:#ffe2ac}
+    `);
+    const panel=add('section',root), row=add('div',panel);
+    panel.className='main-tools';row.className='tools-row';
+    const label=add('label',row), auto=add('input',label);
+    auto.type='checkbox';
+    auto.checked=GM_getValue('autoStart',true);
+    label.append('自动播放');
+    const play=add('button',row,'播放'), pip=add('button',row,'画中画'), msg=add('output',panel);
+    play.type=pip.type='button';
+    play.disabled=pip.disabled=true;
+    msg.textContent='等待课程视频加载';
+    if(!mini) document.body.append(host);
+    const series=add('button',row,'连播小窗');
+    add('span',row,'3.3');
+    series.type='button';
+    series.title='3.3 · 用同一个画中画窗口连续播放';
+    series.onclick=()=&gt;{
+      if(!video || needsAttention()){msg.textContent='请先处理页面提示并等待视频加载。';return;}
+      enterController(video,msg);
+    };
+    if(mini) new MutationObserver(repaint).observe(msg,{childList:true});
+    let video=null, source='', tried=false, timer;
+    const speed=mini?null:makeSpeed(row,panel,()=&gt;video);
+    const catalogPanel=mini?null:makeCatalog(root,lessons,choose);
+    if(!mini){
+      const browse=add('button',row,'目录');
+      browse.type='button';
+      browse.onclick=()=&gt;{if(!needsAttention()){speed.close();catalogPanel.open(browse);}};
+    }
+    let starting=mini, settleTimer, interaction=false;
+    function userAction(e){
+      if(e &amp;&amp; !e.isTrusted) return;
+      interaction=true;starting=false;clearTimeout(settleTimer);
+      clearTimeout(timer);tried=true;
+    }
+    function settle(){
+      if(!mini || !starting || interaction || !video || video.readyState&lt;1 || video.ended) return;
+      clearTimeout(settleTimer);
+      const v=video;
+      settleTimer=setTimeout(()=&gt;{
+        if(interaction || video!==v || !starting) return;
+        starting=false;
+        if(!v.paused || v.ended || !auto.checked) return;
+        if(needsAttention()){msg.textContent='请先处理提示，再点击播放。';tried=true;return;}
+        tried=false;
+        start(false);
+      },850);
+    }
+    if(mini){
+      document.addEventListener('pointerdown',userAction,true);
+      document.addEventListener('keydown',userAction,true);
+    }
+    const dialogs='.layui-layer-dialog,.layui-layer-shade,.layui-layer-page,[role="alertdialog"],[role="dialog"],[aria-modal="true"],dialog[open],.modal.show,.modal.in,.swal2-popup';
+    const nextLabel=add('label',row), advance=add('input',nextLabel);
+    advance.type='checkbox';
+    advance.checked=GM_getValue('advanceAfterConfirm',true);
+    nextLabel.append('完成后下一课');
+    nextLabel.title='3.3 版 · 课程页可见或当前视频仍在画中画时，自动识别有无结束通知，按课程目录顺序切换。本人确认请手动操作。';
+    let inspection=0, handled=false, pending=0, wasEnded=false, navigated=false;
+    let resumeNext=null, sawDialog=false;
+    // 只检查当前视频的原生画中画，不更改页面可见性或网站事件。
+    function canWatch(v=video) {
+      return !!v &amp;&amp; v.isConnected &amp;&amp; (!document.hidden || document.pictureInPictureElement===v);
+    }
+    function resumeIfVisible(){
+      if(!canWatch()) return;
+      if(resumeNext){
+        const task=resumeNext;
+        resumeNext=null;
+        if(advance.checked &amp;&amp; !navigated) pending=setTimeout(task,300);
+      }
+      scheduleInspection();
+      if(!tried &amp;&amp; !wasEnded) update();
+    }
+    const resetNext=()=&gt;{resumeNext=null;sawDialog=false;handled=false; clearTimeout(inspection); inspection=0;clearTimeout(pending);pending=0;wasEnded=false;navigated=false;};
+    advance.onchange=()=&gt;{
+      GM_setValue('advanceAfterConfirm',advance.checked);
+      if(!advance.checked){clearTimeout(pending);resumeNext=null;}
+    };
+    const controls='button,a,[role="button"],input[type="button"],input[type="submit"],.layui-layer-btn0';
+    const caption=el=&gt;(el.innerText||el.value||el.getAttribute('aria-label')||'').replace(/\s+/g,'');
+    const warning=/异常|警告|人脸|验证|考试|测试|答题|无效|失败|未完成|重新观看|未学完|错误|禁止|签到/;
+    function lessonEnd(){
+      if(wasEnded || navigated) return;
+      wasEnded=true;
+      sawDialog=needsAttention();
+      scheduleInspection();
+      console.info('[课程工具 3.3] 视频已结束', {小窗:mini || document.pictureInPictureElement===video, 页面:document.visibilityState});
+      if(!advance.checked) {msg.textContent='本节已结束。';return;}
+      if(!sawDialog &amp;&amp; !handled &amp;&amp; video.ended) waitForNext(true);
+      else msg.textContent='本节已结束。若需要本人确认，请在课程页操作。';
+    }
+    function simpleNotice(report=false){
+      const visible=el=&gt;el.getClientRects().length &amp;&amp; getComputedStyle(el).visibility==='visible' &amp;&amp; +getComputedStyle(el).opacity&gt;0;
+      const list=Array.from(document.querySelectorAll(dialogs)).filter(el=&gt;!el.matches('.layui-layer-shade') &amp;&amp; visible(el));
+      if(report &amp;&amp; (list.length || needsAttention())){
+        sawDialog=true;
+        msg.textContent='页面有提示，若需要本人确认请手动处理。';
+      }
+      if(list.length!==1) return;
+      const dialog=list[0];
+      const actions=Array.from(dialog.querySelectorAll(controls)).filter(el=&gt;visible(el)&amp;&amp;caption(el));
+      if(actions.length!==1 || dialog.querySelector('input,select,textarea,iframe,form,[contenteditable=true]')) return;
+      const button=actions[0], label=caption(button);
+      if(button.matches(':disabled,[aria-disabled=true],.disabled') || !/^(确定|好的|知道了|我知道了|关闭|下一课|下一节)$/.test(label)) return;
+      const text=caption(dialog);
+      if(!text.endsWith(label)) return;
+      const notice=text.slice(0,-label.length);
+      if(!/^(提示|温馨提示|系统提示)?[：:]?(本课时已学完|本节已学完|本课时已完成|本节播放完毕|本节已播放完毕|本节课已学完)[。！!]*$/.test(notice)) return;
+      return {button,label};
+    }
+    function inspectEndNotice(){
+      if(!wasEnded || handled || !advance.checked || !canWatch() || navigated) return;
+      const notice=simpleNotice(true);
+      if(!notice)return;
+      const {button,label}=notice;
+      console.info('[课程工具 3.3] 已识别普通结束通知');
+      handled=true;
+      if(label.startsWith('下一')) navigated=true;
+      else waitForNext();
+      button.click();
+    }
+    function scheduleInspection(){
+      if(!mini &amp;&amp; (catalogPanel.opened()||speed.opened()) &amp;&amp; needsAttention()){
+        catalogPanel.close();speed.close();
+      }
+      if(!wasEnded || handled || inspection) return;
+      inspection=setTimeout(()=&gt;{inspection=0;inspectEndNotice();},400);
+    }
+    document.addEventListener('visibilitychange',resumeIfVisible);
+    new MutationObserver(scheduleInspection).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style','hidden']});
+    function onClick(e){
+      if(!e.isTrusted || !(e.target instanceof Element)) return;
+      const btn=e.target.closest(controls);
+      if(!btn) return;
+      const title=caption(btn);
+      if(/^(?:进入|播放|学习)?下一(?:课时|课|节课|节)$/.test(title)){
+        clearTimeout(pending);
+        navigated=true;
+        return;
+      }
+      if(!canWatch() || !advance.checked || navigated) return;
+      const dialog=btn.closest(dialogs);
+      const body=dialog?.innerText||'';
+      if(!dialog || warning.test(body)) return;
+      const finished=/已学完|学习完成|已完成|播放完成|播放完毕|确认学习/.test(body);
+      if(!finished || !(wasEnded || video.ended || (Number.isFinite(video.duration) &amp;&amp; video.duration&gt;0 &amp;&amp; video.duration-video.currentTime&lt;1))) return;
+      if(!/^(确认学习|确认|确定|我知道了|好的|完成学习)$/.test(title)) return;
+      handled=true;
+      waitForNext();
+    }
+    // 只用本页已提供的课时链接和目录顺序。章节标题可能使用本页地址。
+    function lessons() {
+      function lessonId(url) {
+        return url.pathname.match(/^\/index\/course\.player\/index\/lessonId\/(\d+)(?:\/|\.|$)/i)?.[1];
+      }
+      const here=new URL(location.href);
+      const id=lessonId(here);
+      if(!id) return [];
+      const pathKey=url=&gt;url.pathname.replace(/\/lessonId\/\d+/i,'/lessonId/_');
+      const items=[];
+      for(const a of document.querySelectorAll('a[href]')){
+        const raw=a.getAttribute('href').trim();
+        if(!raw || raw.startsWith('#') || a.closest(dialogs)) continue;
+        let url;
+        try {url=new URL(a.href);} catch {continue;}
+        const key=lessonId(url);
+        if(!key || url.origin!==here.origin || pathKey(url)!==pathKey(here)) continue;
+        if(/^(?:第?\d+章|章节目录|推荐课程)/.test(caption(a))) continue;
+        const videoMark=a.querySelector('.fa-youtube-play,.fa-play-circle,.fa-video-camera,[class*="icon-video"]') || a.textContent.includes('\uf16a');
+        let row=a, progress=false;
+        for(let i=0;row &amp;&amp; i&lt;4;i++,row=row.parentElement){
+          if(row!==a &amp;&amp; row.querySelectorAll('a[href*="lessonId/"]').length&gt;1) break;
+          if(/观看进度\s*[：:]/.test(row.textContent) || row.querySelector('[class*="lesson_pr_"]')){
+            progress=true;
+            break;
+          }
+        }
+        if(progress || videoMark){
+          const title=(a.innerText||a.textContent||a.title||'').replace(/[\uE000-\uF8FF]/g,'').split('观看进度')[0].trim() || '未命名课时';
+          const match=progress &amp;&amp; row.textContent.match(/观看进度\s*[：:]\s*(\d+(?:\.\d+)?)\s*%/);
+          const ready=available(a) &amp;&amp; !a.closest('.locked,.disabled,[inert],[aria-disabled=true]') &amp;&amp;
+            !/未解锁|已锁定|禁止学习|考试|测验|签到/.test(caption(a));
+          items.push({key,a,index:items.length,title,ready,current:key===id,percent:match?Math.min(100,Number(match[1])):null});
+        }
+      }
+      return items;
+    }
+    function choose(item){
+      const entry=lessons().find(x=&gt;x.a===item.a &amp;&amp; x.key===item.key);
+      if(!entry?.ready || entry.current || needsAttention())return;
+      resetNext();navigated=true;
+      if(video&amp;&amp;!video.paused)video.pause();
+      if(!needsAttention()){entry.a.target='_self';entry.a.click();}
+    }
+    function nextInCatalog(){
+      const items=lessons();
+      const indexes=items.filter(x=&gt;x.current).map(x=&gt;x.index);
+      if(indexes.length!==1) return {};
+      const next=items[indexes[0]+1];
+      if(!next) return {last:true};
+      if(next.current || !next.ready) return {};
+      return {link:next.a};
+    }
+    function available(el){
+      const style=getComputedStyle(el);
+      return !el.matches(':disabled,[aria-disabled=true],.disabled') &amp;&amp; el.getClientRects().length &amp;&amp;
+          style.visibility==='visible' &amp;&amp; style.pointerEvents!=='none' &amp;&amp; +style.opacity&gt;0;
+    }
+    function needsAttention(){
+      return blocked() || Array.from(document.querySelectorAll(controls)).some(el=&gt;
+        /^(确认学习|继续验证|立即签到|人脸验证|开始答题|确认本人学习)$/.test(caption(el)) &amp;&amp; available(el));
+    }
+    function waitForNext(noPopup=false){
+      resumeNext=null;
+      const original=video, url=location.href, src=original.currentSrc;
+      clearTimeout(pending);
+      msg.textContent=noPopup?'本节结束，等待 5 秒检查网站提示。':'等待网站切换课程。';
+      let checks=0;
+      function check(){
+        if(navigated || !advance.checked || video!==original || !original.isConnected ||
+            location.href!==url || original.currentSrc!==src || !original.paused) return;
+        if(noPopup &amp;&amp; (sawDialog || handled || !original.ended)) return;
+        if(!canWatch(original)){
+          resumeNext=check;
+          msg.textContent='小窗已关闭，返回课程页后再检查下一课。';
+          return;
+        }
+        if(needsAttention()){
+          sawDialog=true;
+          msg.textContent='页面仍有提示，请手动处理。';
+          return;
+        }
+        const candidates=Array.from(document.querySelectorAll(controls)).filter(el=&gt;{
+          if(el.closest(dialogs) || !available(el)) return false;
+          if(!/^(?:进入|播放|学习)?下一(?:课时|课|节课|节)$/.test(caption(el))) return false;
+          if(el.matches('a[href]') &amp;&amp; !el.getAttribute('href').startsWith('javascript:') &amp;&amp;
+             new URL(el.href,location.href).origin!==location.origin) return false;
+          return true;
+        });
+        if(candidates.length&gt;1){
+          msg.textContent='找到多个下一课入口，请手动选择。';
+          return;
+        }
+        const catalog=candidates.length ? {} : nextInCatalog();
+        const target=candidates[0] || catalog.link;
+        if(target) {
+          navigated=true;
+          handled=true;
+          resumeNext=null;
+          msg.textContent='已选择下一课。若未跳转，请查看课程提示。';
+          console.info('[课程工具 3.3] 正在切换',catalog.link?'目录下一节':'下一课按钮');
+          if(mini &amp;&amp; target.tagName==='A' &amp;&amp; isCourse(target.href)) target.target='_self';
+          target.click();
+        }else if(++checks&lt;4) pending=setTimeout(check,700);
+        else msg.textContent=catalog.last?'已到当前目录末尾。':'没有找到可用的下一课，请查看目录。';
+      }
+      pending=setTimeout(check,noPopup?5000:3000);
+    }
+    document.addEventListener('click',onClick,true);
+    window.addEventListener('pagehide',resetNext);
+    function blocked(){
+      return Array.from(document.querySelectorAll(dialogs)).some(el=&gt;
+        el.getClientRects().length &amp;&amp; getComputedStyle(el).visibility!=='hidden');
+    }
+    function sync(){
+      speed?.sync();
+      play.textContent=video &amp;&amp; !video.paused ? '暂停' : '播放';
+      const floating=!!video &amp;&amp; document.pictureInPictureElement===video;
+      pip.textContent=floating ? '退出小窗' : '画中画';
+      if(nextLabel.lastChild.nodeType===3) nextLabel.lastChild.data=floating ? '小窗下一课' : '完成后下一课';
+    }
+    async function start(manual){
+      const v=video;
+      if(!v || (!manual &amp;&amp; (tried || !auto.checked))) return;
+      if(!manual &amp;&amp; mini &amp;&amp; starting){settle();return;}
+      if(!canWatch(v)){
+        msg.textContent='请返回课程页查看新视频。';
+        return;
+      }
+      tried=true;
+      if(needsAttention()){
+        msg.textContent='请先返回课程页并处理提示，再手动播放。';
+        return;
+      }
+      if(!v.paused || v.ended) return;
+      // 使用当前播放器的真实速度，尊重站点自身设定。
+      msg.textContent='';
+      try {await v.play();}
+      catch(err){
+        if(v!==video || !v.paused) return;
+        msg.textContent=err.name==='NotAllowedError'?'浏览器需要你点击一次“播放”。':'自动播放未成功，请使用视频原有播放键。';
+      }
+      sync();
+    }
+    function update(e){
+      if(!video || (e &amp;&amp; e.target!==video)) return;
+      if(video.currentSrc &amp;&amp; video.currentSrc!==source) {
+        if(source &amp;&amp; mini){interaction=false;starting=true;clearTimeout(settleTimer);}
+        resetNext(); source=video.currentSrc;
+        tried=!video.paused || video.ended;
+        msg.textContent='';
+      }
+      if(e?.type==='seeking' &amp;&amp; !video.ended &amp;&amp; wasEnded){resetNext();msg.textContent='';}
+      if(e &amp;&amp; ['play','pause','ended'].includes(e.type)){
+        tried=true;
+        clearTimeout(timer);
+        if(e.type==='play'){resetNext();msg.textContent='';}
+        if(e.type==='ended') lessonEnd();
+      }
+      sync();
+      if(mini){
+        repaint();
+        if(starting &amp;&amp; !interaction){settle();return;}
+      }
+      if(e?.type==='enterpictureinpicture'){
+        resumeIfVisible();
+        return;
+      }
+      if(!tried &amp;&amp; video.readyState&gt;=1 &amp;&amp; auto.checked &amp;&amp; video.paused &amp;&amp; !video.ended){
+        clearTimeout(timer);
+        timer=setTimeout(()=&gt;start(false),450);
+      }
+    }
+    const events=['play','pause','ended','seeking','loadedmetadata','enterpictureinpicture','leavepictureinpicture'];
+    function mount(){
+      const next=document.querySelector('#video video,.ck-main video,video#video') || document.querySelector('video');
+      if(next===video) return;
+      clearTimeout(timer);
+      if(video) for(const name of events) video.removeEventListener(name,update);
+      clearTimeout(settleTimer);
+      if(mini){starting=true;interaction=false;}
+      resetNext(); video=next;
+      source=video?.currentSrc || '';
+      tried=!!video &amp;&amp; (!video.paused || video.ended);
+      play.disabled=pip.disabled=!video;speed?.sync();
+      msg.textContent=video?'':'等待课程视频加载';
+      if(!video) return;
+      for(const name of events) video.addEventListener(name,update);
+      update();
+    }
+    auto.onchange=()=&gt;{
+      GM_setValue('autoStart',auto.checked);
+      if(!auto.checked) clearTimeout(timer);
+      else if(video &amp;&amp; !tried) start(false);
+    };
+    play.onclick=()=&gt;{
+      if(mini) userAction();
+      if(!video) return;
+      if(video.ended){msg.textContent='本节已结束，请查看课程页面。';return;}
+      if(video.paused) start(true);
+      else video.pause();
+    };
+    pip.onclick=async()=&gt;{
+      try{
+        if(document.pictureInPictureElement===video) await document.exitPictureInPicture();
+        else if(video &amp;&amp; video.readyState &amp;&amp; video.requestPictureInPicture) await video.requestPictureInPicture();
+        else msg.textContent='请先播放视频，并确认浏览器支持画中画。';
+      } catch {msg.textContent='画中画暂时不可用，请查看浏览器提示。';}
+      sync();
+    };
+    for(const event of ['click','dblclick','keydown','keyup']) host.addEventListener(event,e=&gt;e.stopPropagation());
+    new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});
+    mount();
+    return {
+      passiveNotice:()=&gt;wasEnded &amp;&amp; !handled &amp;&amp; advance.checked &amp;&amp; canWatch() &amp;&amp; !navigated &amp;&amp; !!simpleNotice(),
+      lessons,choose,video:()=&gt;video, blocked:needsAttention, message:()=&gt;msg.textContent, toggle:()=&gt;play.onclick(),
+      pause:()=&gt;{if(video&amp;&amp;!video.paused)video.pause();},
+      auto:()=&gt;auto.checked,advance:()=&gt;advance.checked,
+      setAuto:value=&gt;{auto.checked=value;auto.onchange();},
+      setAdvance:value=&gt;{advance.checked=value;advance.onchange();}
+    };
+  }
+})();</textarea></details>
+<h2>小窗怎么用</h2>
+<p><b>收听条</b>　打开“连播小窗”，点设置左边的收起按钮。窗口保留播放、静音和展开，切课时保持收起。点“展开”或按 Esc 返回画面。遇到课程提示时会显示页面，请自行处理。若浏览器限制自动调整尺寸，可拖动窗口边角。</p>
+<p><b>课时矩阵</b>　课程页点“目录”，小窗点“设置 → 本课目录”。可筛选未完成课时，点选后在原窗口切换。这里只显示当前页能读到的课时，进度以网站为准。</p>
+<p><b>吸附滑杆</b>　拖动时预览，点“应用”生效。靠近常用倍率时滑块会吸住，稍微多拖一点即可越过。点刻度也能直接选中。方向键每次调整 0.05×，按住 Shift 每次调整 0.5×。点“原速”回到 1×。</p>
+<p><b>实际倍率</b>　滑杆范围为 0.75× 到 32×。本机 Chrome 测试上限为 16×，更高值可能无法应用。工具栏会显示实际倍率，高倍速下音频可能静音。新课不会自动沿用上次的倍速。<b>已提示禁止倍速的课程请保持 1×。</b></p>
+<p><b>连播</b>　移入小窗可播放、暂停、静音或查看完整课程页。点最右侧的设置按钮可调整自动播放和完成后下一课。需要本人确认时，请按网页提示操作。</p>
+<p>可以最小化主窗口，请保留“我的课程”标签页。Chrome 顶部标题栏由浏览器管理，实际尺寸受浏览器和屏幕缩放影响。</p>
+<details><summary>遇到页面提示或自动播放受限</summary><p>遇到学习确认等弹窗时窗口会显示完整页面，请按提示手动处理。浏览器拦截有声播放时，点击小窗播放键。若没有新版工具栏，请检查油猴脚本是否启用，且用户排除列表中没有该课程网站。</p></details>
+</article>
+<script>
+const frame=document.querySelector('iframe');
+frame.srcdoc="\u003c!doctype html>\u003chtml lang=\"zh-CN\">\u003cmeta charset=\"utf-8\">\u003cstyle>\n*{box-sizing:border-box}\n          body{margin:0;background:#080b0f;color:white;font:12px/1.45 \"Microsoft YaHei\",sans-serif;overflow:hidden;color-scheme:dark}\n          main{position:absolute;inset:0;overflow:hidden}\n          iframe{display:block;position:absolute;top:0;left:0;width:1366px;height:900px;transform-origin:0 0;border:0;visibility:hidden}\n          footer,aside,output{position:fixed;z-index:2;background:#10171fe8;border:1px solid #ffffff26;box-shadow:0 3px 14px #0003;backdrop-filter:blur(9px)}\n          footer{top:6px;right:6px;display:flex;align-items:center;gap:2px;padding:3px;border-radius:22px;opacity:0;transform:translateY(-3px);pointer-events:none;transition:opacity .16s,transform .16s}\n          footer.show,footer.paused,footer:has(:focus-visible){opacity:1;transform:none;pointer-events:auto}\n          button{color:#f6f8fb;background:transparent;border:0;display:grid;place-items:center;padding:0;width:30px;height:30px;border-radius:50%;cursor:pointer}\n          button:hover,button[aria-expanded=true]{background:#ffffff24}\n          button:first-child{background:#cef6e6;color:#0b3029}\n          button:disabled{opacity:.55}\n          svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;pointer-events:none}\n          [data-kind=play] svg{fill:currentColor}[data-kind=pause] svg{stroke-width:3.2}\n          button:focus-visible,input:focus-visible{outline:2px solid #6cf8d2;outline-offset:1px}\n          aside{right:6px;top:48px;width:min(164px,calc(100vw - 12px));max-height:calc(100vh - 52px);overflow:auto;border-radius:12px;padding:4px 10px;z-index:3;background:#111b25f7}\n          label{display:flex;align-items:center;justify-content:space-between;min-height:30px;cursor:pointer;gap:6px}\n          input{appearance:none;margin:0;display:block;background:#586472;border-radius:20px;width:28px;height:16px;cursor:pointer;padding:2px}\n          input:before{content:'';display:block;width:12px;height:12px;border-radius:50%;background:white;transition:transform .12s}\n          input:checked{background:#3cb998}input:checked:before{transform:translateX(12px)}\n          output{bottom:6px;left:50%;transform:translateX(-50%);border-radius:8px;width:max-content;max-width:calc(100% - 12px);max-height:45vh;padding:4px 8px;overflow:auto;pointer-events:none}\n          [hidden],output:empty{display:none}\n          @media(max-width:300px),(max-height:170px){button{width:26px;height:26px}svg{width:15px;height:15px}footer{top:4px;right:4px;padding:2px}aside{top:39px;right:4px;max-height:calc(100vh - 42px)}label{min-height:27px}}\n          @media(prefers-reduced-motion:reduce){*{transition:none!important}}\n#slide{height:100vh;display:grid;place-content:center;background:#102331;color:white;text-align:center;font-family:'Microsoft YaHei',sans-serif}\n#card{width:92vw;height:49vw;padding:4vw 4.5vw;position:relative;border-radius:1vw;background:linear-gradient(100deg,#f8fbf9 59%,#e2f0eb);text-align:left;color:#152f3d;overflow:hidden;transition:transform .2s}\n#slide.small #card{transform:scale(.7)}\n#no{font-size:3vw;font-weight:bold;letter-spacing:.22vw;color:#09795f}h1{font-size:6vw;margin:2vw 0}p{font-size:3.5vw;line-height:1.8;margin:0}\n#plan{width:32vw;height:38vw;position:absolute;right:3.5vw;bottom:4vw}\n\u003c/style>\u003cbody>\n\u003cdiv id=\"slide\">\u003cdiv id=\"card\">\u003cdiv id=\"no\">01　现场安全\u003c/div>\u003ch1>人车分流\u003c/h1>\u003cp>划分专用通道\u003cbr>保持安全距离\u003cbr>留意交叉路口\u003c/p>\n\u003csvg id=\"plan\" viewBox=\"0 0 90 100\" style=\"stroke:none;fill:none\">\u003crect x=\"4\" width=\"56\" height=\"100\" rx=\"5\" fill=\"#374f5a\"/>\u003cpath d=\"M32 2v98\" stroke=\"#acc7c7\" stroke-width=\"1.5\" stroke-dasharray=\"5 5\"/>\u003crect x=\"64\" width=\"22\" height=\"100\" rx=\"4\" fill=\"#3c967e\"/>\u003cpath d=\"M8 69h50\" stroke=\"#eeeee8\" stroke-width=\"14\" stroke-dasharray=\"4 3\"/>\u003cpath d=\"M16 23v19m-5-6 5 6 5-6M46 23V9m-5 6 5-6 5 6\" stroke=\"white\" stroke-width=\"2\"/>\u003crect x=\"37\" y=\"32\" width=\"18\" height=\"25\" fill=\"#f5be57\" rx=\"3\"/>\u003crect x=\"40\" y=\"36\" width=\"12\" height=\"5\" rx=\"1\" fill=\"#455862\"/>\u003ccircle cx=\"75\" cy=\"56\" r=\"3\" fill=\"white\"/>\u003cpath d=\"M75 62v8m-5-3 5-5 5 4m-9 12 4-8 5 8\" stroke=\"white\" stroke-width=\"2.8\"/>\u003c/svg>\u003c/div>\u003c/div>\n\u003cscript>\nconst d=document,w=window,GM_getValue=(k,def)=>def,GM_setValue=()=>{},refresh=()=>{};\nconst topics=[['人车分流','划分专用通道','保持安全距离','留意交叉路口'],['通道标识','路线示意','区域划分','标识示例'],['设备巡检','巡检流程','检查清单','记录示例'],['防护用品','用品分类','佩戴示例','日常检查'],['作业规范','作业准备','过程管理','现场整理'],['应急处置','现场演练','响应流程','案例分析']];\nconst listing=topics.map(([title],index)=>({title,index,percent:[36,100,0,75,0,0][index],current:index===0,ready:true}));\nfunction newVideo(){const media=new EventTarget();media.volume=1;media.playbackRate=1;media.isConnected=true;return media;}\nlet simulated=newVideo();\nconst active={video:()=>simulated,lessons:()=>listing,choose:item=>{\n listing.forEach(x=>x.current=x===item);\n d.querySelector('#card h1').textContent=item.title;\n d.querySelector('#no').textContent='0'+(item.index+1)+'　现场安全';\n d.querySelector('#card p').innerHTML=topics[item.index].slice(1).join('\u003cbr>');\n simulated=newVideo();speed.sync();reveal();\n}};\n  function node(parent, tag, text=''){\n    const el=parent.ownerDocument.createElement(tag);\n    el.textContent=text;\n    if(tag==='button') el.type='button';\n    parent.append(el);\n    return el;\n  }\n  // 两个入口共用滑杆。仅在点击应用时写入当前视频，不跨课程重放设置。\n  function makeSpeed(bar,container,getVideo,beforeOpen=()=>{},afterClose=()=>{}){\n    const d=bar.ownerDocument;\n    node(container,'style',`\n      button.speed-trigger{min-width:44px;width:auto;height:26px;padding:0 6px;border-radius:16px;font:600 12px/1 Arial,sans-serif;background:#ffffff17;color:#effaff}\n      button.speed-trigger:hover,button.speed-trigger[aria-expanded=true]{background:#ffffff2b}\n      button.speed-trigger.fast{color:#9af5d4}\n      .rates{position:absolute;top:calc(100% + 5px);right:0;width:min(316px,calc(100vw - 24px));box-sizing:border-box;background:#101c27fa;color:#e9f4f7;box-shadow:0 5px 22px #0005;border:1px solid #ffffff2b;border-radius:13px;padding:11px 12px;z-index:5;font:12px/1.4 \"Microsoft YaHei\",sans-serif;max-height:calc(100vh - 80px);overflow:auto}\n      .rates[data-pop]{position:fixed;top:47px;right:5px;width:min(316px,calc(100vw - 10px));max-height:calc(100vh - 51px)}\n      .rates[hidden]{display:none!important}\n      .rates .rate-row{display:flex;gap:5px;align-items:center}\n      .rates .reading{font:700 19px/1 Arial,sans-serif;color:#98efd1;flex:auto;font-variant-numeric:tabular-nums}\n      .rates .rate-row button{display:block;border:0;color:#dcecf4;background:#293c4c;border-radius:7px;font:12px/1 \"Microsoft YaHei\",sans-serif;width:auto;height:26px;padding:0 9px}\n      .rates button.apply{color:#0a362e;background:#a2efd2;font-weight:bold}\n      .rates .rate-row button:hover{filter:brightness(1.18)}\n      .rates .rail{position:relative;touch-action:none;user-select:none;cursor:pointer;margin:4px 8px 1px;height:39px;outline-offset:3px}\n      .rates .rail:focus-visible{outline:0;box-shadow:inset 0 -1px #78dec0}\n      .rates .rail:before{content:'';position:absolute;inset:12px 0 auto;height:4px;background:linear-gradient(to right,#78dec0 var(--pos),#405568 var(--pos));border-radius:4px}\n      .rates .mark{position:absolute;top:11px;width:6px;height:6px;transform:translateX(-50%);border-radius:50%;background:#b2c7d2}\n      .rates .mark.minor{width:4px;height:4px;top:12px}\n      .rates .mark.last{box-shadow:0 0 0 2px #68f5bd}\n      .rates .mark span{position:absolute;left:50%;top:11px;transform:translateX(-50%);color:#adc0cd;font:11px/1.3 Arial}\n      .rates .mark.selected span{font-weight:bold;color:#a4ffe2}\n      .rates .knob{position:absolute;top:14px;left:var(--pos);width:12px;height:12px;transform:translate(-50%,-50%);border-radius:50%;background:#fff;box-shadow:0 1px 5px #06162588;transition:box-shadow .09s;pointer-events:none}\n      .rates .rail.snapped .knob{box-shadow:0 0 0 4px #86f3d352,0 1px 4px #0115;background:#acffe4}\n      .rates .hint{display:block;color:#bed0db;font:11px/1.4 \"Microsoft YaHei\",sans-serif}\n      .rates .hint.warn{color:#ffcf96}\n      @media(max-height:170px){.rates[data-pop]{top:38px;max-height:calc(100vh - 41px);padding:6px 9px}.rates .rail{margin-top:0;height:36px}.rates .rate-row button{height:23px}}\n    `);\n    const trigger=node(bar,'button','1×');\n    trigger.className='speed-trigger';\n    trigger.setAttribute('aria-label','播放倍速');\n    trigger.setAttribute('aria-expanded','false');\n    const pop=node(container,'section');pop.className='rates';pop.hidden=true;\n    if(container===d.body)pop.setAttribute('data-pop','');\n    const row=node(pop,'div');row.className='rate-row';\n    const reading=node(row,'strong');reading.className='reading';\n    const reset=node(row,'button','原速'),apply=node(row,'button','应用');apply.className='apply';\n    const rail=node(pop,'div');rail.className='rail';rail.tabIndex=0;\n    for(const [key,value] of Object.entries({role:'slider','aria-label':'选择倍速','aria-valuemin':'.75','aria-valuemax':'32'}))rail.setAttribute(key,value);\n    const hint=node(pop,'span');hint.className='hint';hint.setAttribute('aria-live','polite');\n    // 低速段保留更多拖动距离，各刻度之间线性插值。\n    // 用独立空视频检查当前浏览器的原生倍率范围，不动正在播放的课程。\n    const probe=d.createElement('video');\n    function supports(n){\n      try{probe.playbackRate=n;return Math.abs(probe.playbackRate-n)\u003c.00001;}catch{return false;}\n    }\n    const limited=supports(16)&&!supports(16.05)&&!supports(32);\n    const stops=[[0,.75],[8,1],[16,1.25],[24,1.5],[32,1.75],[40,2],[50,3],[60,4],[72,8],[85,16],[100,32]];\n    const marks=stops.map(([x,n])=>{\n      const tick=node(rail,'i');tick.className='mark';tick.style.left=x+'%';\n      tick.dataset.rate=String(n);tick.title=n+'×';\n      if([.75,1.25,1.75].includes(n))tick.classList.add('minor');\n      else node(tick,'span',String(n));\n      return tick;\n    });\n    node(rail,'i').className='knob';\n    let medium='',video=null,value=1,last=Number(GM_getValue('lastManualSpeed',1)),grab=null,lock=-1,origin=1;\n    const fmt=n=>Number(n.toFixed(2))+'×';\n    function map(t,axis){\n      const j=1-axis;\n      for(let i=1;i\u003cstops.length;i++){\n        const a=stops[i-1],b=stops[i];\n        if(t\u003c=b[axis])return a[j]+(b[j]-a[j])*(t-a[axis])/(b[axis]-a[axis]);\n      }\n      return stops.at(-1)[j];\n    }\n    function preview(n){\n      value=Math.min(32,Math.max(.75,Number(n.toFixed(2))));\n      reading.textContent=fmt(value);\n      rail.style.setProperty('--pos',map(value,1)+'%');\n      rail.setAttribute('aria-valuenow',String(value));rail.setAttribute('aria-valuetext',fmt(value));\n      rail.classList.toggle('snapped',stops.some(s=>s[1]===value));\n      marks.forEach((m,i)=>{\n        m.classList.toggle('selected',value===stops[i][1]);\n        m.classList.toggle('last',last!==1&&last!==value&&last===stops[i][1]);\n      });\n      hint.classList.toggle('warn',value!==1);\n      hint.textContent=limited&&value>16?'浏览器上限 16×，请调低倍率':value===1?'拖动调速，方向键微调 0.05×':value>4?'仅限允许调速的课程，高速可能无声':'仅限允许调速的课程，可能影响学时';\n    }\n    function endDrag(){const id=grab;grab=null;lock=-1;if(id!==null&&rail.hasPointerCapture(id))rail.releasePointerCapture(id);}\n    function close(){\n      endDrag();const open=!pop.hidden;\n      pop.hidden=true;trigger.setAttribute('aria-expanded','false');\n      if(open)afterClose();\n    }\n    function sync(){\n      const v=getVideo();\n      if(v!==video || (v?.currentSrc && v.currentSrc!==medium)){\n        medium=v?.currentSrc||'';\n        if(video)video.removeEventListener('ratechange',sync);\n        video=v;close();\n        if(v)v.addEventListener('ratechange',sync);\n      }\n      trigger.disabled=!v;\n      const n=v?.playbackRate||1;\n      if(trigger.textContent!==fmt(n))trigger.textContent=fmt(n);\n      trigger.classList.toggle('fast',n!==1);trigger.title='播放倍速 · '+fmt(n);\n    }\n    function position(e){\n      const rect=rail.getBoundingClientRect();\n      const x=Math.min(100,Math.max(0,(e.clientX-rect.left)*100/rect.width));\n      const dist=i=>Math.abs(stops[i][0]-x)*rect.width/100;\n      // 吸附与脱离使用不同阈值，避免在边界反复跳动。\n      if(lock\u003c0||dist(lock)>Math.min(9,rect.width*.037)){\n        lock=stops.findIndex((_,i)=>dist(i)\u003c=Math.min(5,rect.width*.023));\n      }\n      preview(lock>=0?stops[lock][1]:Math.round(map(x,0)*20)/20);\n    }\n    rail.onpointerdown=e=>{\n      if(grab!==null||e.button!==0)return;\n      e.preventDefault();rail.focus({preventScroll:true});\n      origin=value;grab=e.pointerId;rail.setPointerCapture(grab);position(e);\n    };\n    rail.onpointermove=e=>{if(e.pointerId===grab)position(e);};\n    rail.onpointerup=e=>{if(e.pointerId===grab){position(e);endDrag();}};\n    rail.onlostpointercapture=rail.onpointercancel=e=>{if(e.pointerId===grab){endDrag();preview(origin);}};\n    rail.onkeydown=e=>{\n      const delta=e.shiftKey ? .5 : .05;\n      const keys={ArrowLeft:value-delta,ArrowRight:value+delta,ArrowDown:value-delta,ArrowUp:value+delta,Home:.75,End:32,PageUp:value+1,PageDown:value-1};\n      if(e.key==='Enter'){e.preventDefault();apply.click();return;}\n      if(Object.hasOwn(keys,e.key)){e.preventDefault();e.stopPropagation();preview(keys[e.key]);}\n    };\n    function use(n){\n      if(!video||video!==getVideo()||!video.isConnected){sync();close();return;}\n      if(limited && n>16){\n        hint.textContent='不支持 '+fmt(n)+'，实际为 '+fmt(video.playbackRate);\n        return;\n      }\n      try{video.playbackRate=n;}catch{}\n      sync();\n      if(Math.abs(video.playbackRate-n)>.00001){\n        hint.classList.add('warn');hint.textContent='不支持 '+fmt(n)+'，实际为 '+fmt(video.playbackRate);\n        return;\n      }\n      if(n!==1){last=n;GM_setValue('lastManualSpeed',n);}\n      close();\n    }\n    apply.onclick=()=>use(value);reset.onclick=()=>use(1);\n    trigger.onclick=()=>{\n      if(!pop.hidden){close();return;}\n      sync();if(!video)return;\n      beforeOpen();preview(video.playbackRate);pop.hidden=false;trigger.setAttribute('aria-expanded','true');\n    };\n    d.addEventListener('pointerdown',e=>{\n      if(!pop.hidden&&!e.composedPath().includes(trigger)&&!e.composedPath().includes(pop))close();\n    },true);\n    d.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden){close();trigger.focus();}},true);\n    sync();\n    return {sync,close,opened:()=>!pop.hidden,dragging:()=>grab!==null};\n  }\n  // 目录只读取网页已有的课时和观看进度，选择后在原窗口切换。\n  function makeCatalog(container,read,choose){\n    const d=container.ownerDocument;\n    node(container,'style',`\n      .course-grid{position:fixed;inset:0;z-index:12;display:grid;place-items:center;background:#040f1e66;backdrop-filter:blur(3px);padding:10px;color:#e3edf6;font:13px/1.4 \"Microsoft YaHei\",sans-serif}\n      .course-grid[hidden]{display:none!important}\n      .course-grid *,.course-grid{box-sizing:border-box}\n      .course-grid .sheet{width:min(688px,100%);max-height:min(80vh,580px);display:flex;flex-direction:column;background:#101c28;border-radius:16px;padding:14px;border:1px solid #ffffff26;gap:10px;min-width:0;box-shadow:0 14px 65px #00102055}\n      .course-grid header{display:flex;align-items:center;gap:8px}\n      .course-grid strong{font-size:15px;flex:1;text-align:left}\n      .course-grid button,.course-grid button:first-child{font:inherit;border:0;border-radius:8px;color:inherit;background:#253748;cursor:pointer;padding:5px 9px;width:auto;height:auto;display:block;min-width:0}\n      .course-grid button:hover{background:#334e60}\n      .course-grid button[aria-pressed=true]{background:#c1f5e0;color:#123c34}\n      .course-grid .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;align-items:stretch}\n      .course-grid button.tile{padding:11px;text-align:left;display:flex;flex-direction:column;align-items:stretch;gap:8px;background:#1c2d3e;border:1px solid #ffffff0d}\n      .course-grid .tile[aria-current=true]{border-color:#72dec2;background:#163b3d}\n      .course-grid .tile:not(:disabled):hover{background:#274354;border-color:#64c4b4}\n      .course-grid button.tile:disabled{cursor:default;opacity:1}\n      .course-grid .tile small{display:flex;justify-content:space-between;color:#a4bacb;font:12px/1.2 Arial,\"Microsoft YaHei\",sans-serif}\n      .course-grid .tile b{font-weight:500;color:#84e2c4}\n      .course-grid .tile span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;flex:1}\n      .course-grid i{display:block;height:3px;border-radius:4px;background:#ffffff21}\n      .course-grid i i{background:#67d5b4}\n      .course-grid .empty{grid-column:1/-1;text-align:center;padding:14px 0;color:#bdcedd}\n      @media(max-width:575px),(max-height:300px){\n        .course-grid{padding:3px;font-size:11px}.course-grid .sheet{border-radius:9px;padding:6px;gap:6px;max-height:calc(100vh - 6px)}\n        .course-grid header{gap:4px}.course-grid strong{font-size:12px}\n        .course-grid .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}\n        .course-grid button.tile{padding:6px;gap:5px}.course-grid .tile small{font-size:10px}\n        .course-grid button{padding:4px 6px}\n      }\n      @media(max-height:160px){\n        .course-grid .sheet{padding:4px;gap:4px}\n        .course-grid button.tile{padding:3px 6px;gap:2px}\n        .course-grid .tile span{display:block;white-space:nowrap;text-overflow:ellipsis;flex:none}\n        .course-grid .tiles{scroll-snap-type:y proximity}\n        .course-grid .tile{scroll-snap-align:start}\n      }\n    `);\n    const layer=node(container,'div');layer.className='course-grid';layer.hidden=true;\n    const sheet=node(layer,'div');sheet.className='sheet';sheet.setAttribute('role','dialog');\n    sheet.setAttribute('aria-label','本课目录');\n    const heading=node(sheet,'header');\n    const title=node(heading,'strong','本课目录');\n    const filter=node(heading,'button','仅未完成'),dismiss=node(heading,'button','关闭');\n    const tiles=node(sheet,'div');tiles.className='tiles';\n    let subset=false,previous=null;\n    const close=()=>{\n      if(layer.hidden)return;\n      layer.hidden=true;tiles.replaceChildren();\n      if(previous?.isConnected)previous.focus({preventScroll:true});\n      previous=null;\n    };\n    function draw(){\n      tiles.replaceChildren();\n      const data=read() || [];\n      const visible=subset ? data.filter(item=>item.percent!==100):data;\n      title.textContent='本课目录 · '+visible.length;\n      filter.setAttribute('aria-pressed',String(subset));\n      if(!visible.length){\n        node(tiles,'span',data.length?'没有未完成的课时':'请在完整课程页查看目录').className='empty';\n        return;\n      }\n      for(const item of visible){\n        const b=node(tiles,'button');b.className='tile';b.title=item.title;\n        b.disabled=item.current || !item.ready;\n        if(item.current)b.setAttribute('aria-current','true');\n        const detail=node(b,'small',item.current?'当前':!item.ready?'不可选':String(item.index+1).padStart(2,'0'));\n        node(detail,'b',item.percent==null?'—':item.percent+'%');\n        node(b,'span',item.title);\n        node(node(b,'i'),'i').style.width=(item.percent || 0)+'%';\n        b.onclick=()=>{close();choose(item);};\n      }\n      tiles.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});\n    }\n    function open(button){\n      previous=button;subset=false;layer.hidden=false;draw();\n      dismiss.focus({preventScroll:true});\n    }\n    filter.onclick=()=>{subset=!subset;draw();};\n    dismiss.onclick=close;\n    layer.onclick=e=>{if(e.target===layer)close();};\n    d.addEventListener('keydown',e=>{if(e.key==='Escape'&&!layer.hidden){e.preventDefault();close();}},true);\n    return {open,close,opened:()=>!layer.hidden};\n  }\n\n        const stage=node(d.body,'main'), bar=node(d.body,'footer');\n        const icons={\n          play:'M8 5L19 12L8 19Z',pause:'M8 5V19M16 5V19',\n          sound:'M3 9H7L12 5V19L7 15H3ZM16 8A6 6 0 0 1 16 16M19 5A10 10 0 0 1 19 19',\n          silent:'M3 9H7L12 5V19L7 15H3ZM16 10L21 15M21 10L16 15',\n          page:'M4 4H20Q21 4 21 5V19Q21 20 20 20H4Q3 20 3 19V5Q3 4 4 4ZM3 9H21M14 9V20',\n          crop:'M9 4H4V9M15 4H20V9M4 15V20H9M15 20H20V15',\n          fold:'M4 6H20M4 18H20M9 10L12 13L15 10',unfold:'M4 10V5H9M15 5H20V10M20 14V19H15M4 14V19H9',\n          options:'M3 7H6M12 7H21M3 17H12M18 17H21M12 7A3 3 0 1 1 6 7A3 3 0 1 1 12 7M18 17A3 3 0 1 1 12 17A3 3 0 1 1 18 17'\n        };\n        function paint(b,name,label){\n          if(b.dataset.kind===name)return;\n          b.dataset.kind=name;\n          b.title=label;b.setAttribute('aria-label',label);\n          const ns='http://www.w3.org/2000/svg';\n          const svg=d.createElementNS(ns,'svg'),p=d.createElementNS(ns,'path');\n          svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');\n          p.setAttribute('d',icons[name]);svg.append(p);b.replaceChildren(svg);\n        }\n        function icon(name,title){\n          const b=node(bar,'button');paint(b,name,title);return b;\n        }\n        const play=icon('play','播放'), sound=icon('sound','静音');\n        const speed=makeSpeed(bar,d.body,()=>active?.video(),()=>{menu(false);reveal();},reveal);\n        const expand=icon('page','查看完整课程页'), fold=icon('fold','收起为收听条'), settings=icon('options','连播设置');\n        const prefs=node(d.body,'aside');\n        prefs.hidden=true;prefs.id='prefs';\n        settings.setAttribute('aria-controls','prefs');\n        settings.setAttribute('aria-expanded','false');\n        function pref(text,key){\n          const label=node(prefs,'label',text),cb=node(label,'input');\n          cb.type='checkbox';cb.checked=GM_getValue(key,true);return cb;\n        }\n        const auto=pref('自动播放','autoStart'), next=pref('完成后下一课','advanceAfterConfirm');\n        const catalog=makeCatalog(d.body,()=>active?.lessons(),item=>active?.choose(item));\n        const browse=node(prefs,'button','本课目录');\n        browse.style.cssText='width:100%;height:24px;border-radius:6px;background:#263c4e;margin:2px 0;font-size:12px';\n        browse.onclick=()=>{menu(false);catalog.open(settings);};\n        const out=node(d.body,'output','加载中…');\n        out.setAttribute('aria-live','polite');\n        let hideTimer, mutedHere=false;\n        function hide(){\n          if(!speed.opened() && prefs.hidden && !bar.matches(':hover') && !bar.querySelector(':focus-visible')) bar.classList.remove('show');\n        }\n        function reveal(){\n          bar.classList.add('show');\n          w.clearTimeout(hideTimer);\n          hideTimer=w.setTimeout(hide,1500);\n        }\n        function menu(open){\n          if(open)speed.close();\n          prefs.hidden=!open;\n          settings.setAttribute('aria-expanded',String(open));\n          if(open)reveal();\n          else if(!d.body.matches(':hover'))bar.classList.remove('show');\n          else reveal();\n        }\n        function away(){\n          if(speed.dragging())return;\n          speed.close();\n          if(bar.contains(d.activeElement) && !d.activeElement.matches(':focus-visible'))d.activeElement.blur();\n          prefs.hidden=true;\n          settings.setAttribute('aria-expanded','false');\n          bar.classList.remove('show');\n        }\n        function keys(e){\n          if(e.key==='Escape'&&!prefs.hidden){menu(false);settings.focus();}\n          if(e.key==='Tab')reveal();\n        }\n        function watch(doc){\n          doc.addEventListener('pointermove',reveal,{passive:true,capture:true});\n          doc.addEventListener('pointerdown',e=>{\n            if(doc!==d)speed.close();\n            if(!prefs.hidden && !prefs.contains(e.target) && !settings.contains(e.target))menu(false);\n            reveal();\n          },true);\n          doc.addEventListener('keydown',keys,true);\n        }\n        watch(d);\n        d.documentElement.addEventListener('pointerleave',away);\n        bar.addEventListener('pointerleave',reveal);\n        bar.addEventListener('focusin',reveal);\n        bar.addEventListener('focusout',reveal);\n        settings.onclick=()=>menu(prefs.hidden);\n        sound.onclick=()=>{\n          const v=active?.video();if(!v)return;\n          v.muted=!(v.muted || v.volume===0);\n          if(!v.muted && v.volume===0)v.volume=.45;\n          mutedHere=v.muted;\n          refresh();\n        };\n        // 收听模式不关闭或重载播放器，暂停和静音仍由原视频控制。\n        node(d.head,'style',`\n          body.listen:before{content:'';position:fixed;inset:0;z-index:1;background:#101c27}\n          body.listen footer{opacity:1;transform:translate(-50%,-50%);left:50%;top:50%;right:auto;pointer-events:auto;gap:4px;background:transparent;box-shadow:none;border:0;backdrop-filter:none;width:max-content;max-width:100vw}\n          body.listen footer>button:not([data-kind=\"play\"],[data-kind=\"pause\"],[data-kind=\"sound\"],[data-kind=\"silent\"],[data-kind=\"unfold\"]){display:none}\n          body.listen footer button[data-kind=\"unfold\"]{width:auto;padding:0 8px;gap:4px;display:flex;background:#273e4d;font:12px \"Microsoft YaHei\",sans-serif;border-radius:16px}\n          body.listen output{display:none}\n          body.listen main{pointer-events:none}\n          body.listen footer .listen-state{font:12px \"Microsoft YaHei\",sans-serif;color:#8ce4c5;padding:0 4px;white-space:nowrap}\n          body:not(.listen) .listen-state{display:none}\n          @media(max-width:178px){body.listen footer .listen-state{display:none}}\n        `);\n        const indicator=node(bar,'span','收听中');indicator.className='listen-state';\n        bar.insertBefore(indicator,fold);\n        let previousSize=null;\n        function resizeWindow(width,height){\n          try{/* 示例不调整浏览器窗口 */}catch{}\n        }\n        function listen(on){\n          if(on===!!previousSize)return;\n          menu(false);speed.close();catalog.close();\n          d.body.classList.toggle('listen',on);\n          stage.inert=on;\n          if(on){\n            previousSize=[w.outerWidth,w.outerHeight];\n            paint(fold,'unfold','展开视频');node(fold,'span','展开');\n            resizeWindow(196+Math.max(0,w.outerWidth-w.innerWidth),46+Math.max(0,w.outerHeight-w.innerHeight));\n          }else{\n            paint(fold,'fold','收起为收听条');\n            const size=previousSize;previousSize=null;\n            resizeWindow(...size);reveal();\n          }\n          refresh();\n        }\n        function showState(v,prompt){\n          if(!previousSize)return;\n          if(prompt){listen(false);return;}\n          const state=!v?'加载中':v.ended?'已结束':v.paused?'已暂停':v.muted||!v.volume?'已静音':'收听中';\n          if(indicator.textContent!==state)indicator.textContent=state;\n        }\n        fold.onclick=()=>{listen(!previousSize);showState(active?.video(),false);};\n        d.addEventListener('keydown',e=>{if(e.key==='Escape'&&previousSize)listen(false);});\n\nstage.remove();new MutationObserver(()=>parent.postMessage({listen:d.body.classList.contains('listen')},'*')).observe(d.body,{attributes:true,attributeFilter:['class']});out.textContent='';paint(play,'pause','暂停');\nplay.onclick=()=>{const paused=bar.classList.toggle('paused');simulated.paused=paused;showState(simulated,false);paint(play,paused?'play':'pause',paused?'播放':'暂停')};\nsound.onclick=()=>{const silent=sound.dataset.kind==='sound';simulated.muted=silent;showState(simulated,false);paint(sound,silent?'silent':'sound',silent?'取消静音':'静音')};\nexpand.onclick=()=>{const small=d.querySelector('#slide').classList.toggle('small');paint(expand,small?'crop':'page',small?'返回视频':'查看完整课程页')};\n\u003c/script>\u003c/html>";
+window.addEventListener("message",e=>{if(e.source===frame.contentWindow && typeof e.data?.listen==="boolean")document.querySelector("#demo").classList.toggle("folded",e.data.listen)});
+document.querySelectorAll('nav button').forEach(btn=>btn.onclick=()=>{
+ document.querySelector('#demo').style.width=btn.dataset.size+'px';
+ document.querySelectorAll('nav button').forEach(n=>n.setAttribute('aria-pressed',String(n===btn)));
+});
+const code=document.querySelector('textarea'),msg=document.querySelector('#status');
+document.querySelector('#copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText(code.value);msg.textContent='已复制，请到油猴编辑器粘贴。'}
+ catch{document.querySelector('details').open=true;code.select();msg.textContent='已选中代码，请按 Ctrl+C 复制。'}
+}
+</script></html>
